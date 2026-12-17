@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Exporter.h"
+#include "app/NameField.h"
 #include "core/HistoryStore.h"
 #include "core/InputLog.h"
 #include "core/TextOverlay.h"
@@ -34,7 +35,8 @@ class VideoView;
 // Post-record window: loops the master inside the trim range and exports GIF/MP4. Save writes
 // the recording's one edited file of that format ("<id>-edited.gif" / ".mp4" next to it, replaced
 // each time), Copy also puts it on the clipboard. An MP4 at the source's rate and size with no
-// trim, crop, text or keys has no edits: nothing is exported and Copy copies the master.
+// trim, crop, text or keys has no edits: nothing is exported and Copy copies the master. A name
+// typed in its Name field renames it (and its edited files) on Save, Copy or Close.
 class EditorWindow : public QWidget
 {
     Q_OBJECT
@@ -44,6 +46,7 @@ public:
     ~EditorWindow() override;
 
     QString id() const { return m_entry.id; }
+    void setRenamer(Renamer rename) { m_rename = std::move(rename); }
 
 signals:
     void exported(QString id, QString path); // an edited file was (re)written
@@ -69,6 +72,7 @@ private:
     void updateTimeLabel();
     bool hasEdits() const;
     void runExport(Action action);
+    QString applyName(bool closing); // renames it to what the Name field says; why not, or ""
     void onExportFinished(bool ok, const QString& output, const QString& error);
     void cancelExport();
     void setBusy(bool busy);
@@ -128,6 +132,8 @@ private:
     QLabel* m_estimate;
     QProgressBar* m_progress;
     QLabel* m_status;
+    NameField* m_name;
+    Renamer m_rename;
     QPushButton* m_cancelExport;
     QPushButton* m_close;
     QPushButton* m_save;

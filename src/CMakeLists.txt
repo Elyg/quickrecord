@@ -33,6 +33,7 @@ add_executable(quickrecord
     app/EditorWindow.cpp
     app/FlowLayout.cpp
     app/CaptionBar.cpp
+    app/NameField.cpp
     app/ScreenshotEditor.cpp
     app/SheetEditor.cpp
     app/TrimSlider.cpp

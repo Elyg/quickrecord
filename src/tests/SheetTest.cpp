@@ -161,6 +161,54 @@ TEST(Sheet, JsonRoundTrip)
     EXPECT_EQ(back.everyTile, s.everyTile);
     EXPECT_EQ(back.perTile.size(), 1);
     EXPECT_EQ(back.perTile.value("qs-1"), s.perTile.value("qs-1"));
+    EXPECT_EQ(back.fit, SheetFit::Original); // older sheets have none stored
+
+    s.fit = SheetFit::Fill;
+    EXPECT_EQ(sheetFromJson(toJson(s)).fit, SheetFit::Fill);
+}
+
+TEST(Sheet, FitPlacesImagesInTheirCells)
+{
+    const QRect cell(10, 10, 200, 100);
+    // As taken: smaller stays, larger shrinks.
+    EXPECT_EQ(sheetImageRect(cell, QSize(100, 20)), QRect(60, 50, 100, 20));
+    EXPECT_EQ(sheetImageRect(cell, QSize(400, 100), SheetFit::Original).size(), QSize(200, 50));
+    // Fit: smaller ones grow to the cell too.
+    EXPECT_EQ(sheetImageRect(cell, QSize(100, 20), SheetFit::Fit), QRect(10, 40, 200, 40));
+    EXPECT_EQ(sheetImageRect(cell, QSize(50, 50), SheetFit::Fit), QRect(60, 10, 100, 100));
+    // Fill: the whole cell, from the centre of the image.
+    EXPECT_EQ(sheetImageRect(cell, QSize(50, 50), SheetFit::Fill), cell);
+    EXPECT_EQ(sheetSourceRect(QSize(50, 50), cell.size(), SheetFit::Fill), QRect(0, 12, 50, 25));
+    EXPECT_EQ(sheetSourceRect(QSize(400, 100), cell.size(), SheetFit::Fill), QRect(100, 0, 200, 100));
+    EXPECT_EQ(sheetSourceRect(QSize(50, 50), cell.size(), SheetFit::Fit), QRect(0, 0, 50, 50));
+}
+
+TEST(Sheet, FillMakesEveryTileTheSameSize)
+{
+    guiApp();
+    SheetState s;
+    s.members = {"big", "small"};
+    s.columns = 2;
+    s.gap = 0;
+    s.background = Qt::black;
+    s.fit = SheetFit::Fill;
+    QImage big(200, 100, QImage::Format_RGB32);
+    big.fill(Qt::red);
+    QImage small(40, 40, QImage::Format_RGB32);
+    small.fill(Qt::green);
+    SheetLayout layout;
+    const QImage sheet = renderSheet(s, {SheetTile{big, "big", {}, big.size()}, SheetTile{small, "small", {}, small.size()}},
+                                     "s", {}, &layout);
+    const QRect second = layout.tileRect(1);
+    // No background left around the small one: it covers its whole cell.
+    for(QPoint p : {second.topLeft() + QPoint(1, 1), second.bottomRight() - QPoint(1, 1), second.topRight() + QPoint(-1, 1)})
+        EXPECT_EQ(sheet.pixelColor(p), QColor(Qt::green));
+
+    s.fit = SheetFit::Fit; // the whole picture: the square leaves bands either side
+    const QImage fit = renderSheet(s, {SheetTile{big, "big", {}, big.size()}, SheetTile{small, "small", {}, small.size()}},
+                                   "s", {});
+    EXPECT_EQ(fit.pixelColor(second.topLeft() + QPoint(1, 1)), QColor(Qt::black));
+    EXPECT_EQ(fit.pixelColor(second.center() + QPoint(0, 45)), QColor(Qt::green)); // grown to the cell's height
 }
 
 TEST(Sheet, ScaledSheetScalesGapAndText)

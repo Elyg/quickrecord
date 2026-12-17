@@ -12,6 +12,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColorDialog>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -79,6 +80,7 @@ SheetEditor::SheetEditor(const HistoryStore& store, const QStringList& members, 
     for(const QImage& img : std::as_const(m_full))
         cellHeight = std::max(cellHeight, img.height());
     m_state = newSheet(members, cellHeight);
+    m_state.fit = sheetFitFromString(settings.sheetFit);
     build();
 }
 
@@ -140,6 +142,15 @@ void SheetEditor::build()
     m_gap->setSuffix(" px");
     m_gap->setToolTip("Space between the tiles and around them, in sheet pixels");
     m_gap->setValue(m_state.gap);
+    m_fit = new QComboBox(this);
+    m_fit->addItem("As taken", toString(SheetFit::Original));
+    m_fit->addItem("Fit tile", toString(SheetFit::Fit));
+    m_fit->addItem("Fill tile", toString(SheetFit::Fill));
+    m_fit->setCurrentIndex(std::max(0, m_fit->findData(toString(m_state.fit))));
+    m_fit->setToolTip("How each image sits in its tile (a tile is the size of the largest image):\n"
+                      "As taken: larger ones shrink to fit, smaller ones stay pixel for pixel\n"
+                      "Fit tile: every one scaled to fit, the whole picture kept, so they all match in width or height\n"
+                      "Fill tile: every one scaled to cover the tile, its edges cropped, so they are all exactly the same size");
     m_backgroundButton = new QToolButton(this);
     m_backgroundButton->setToolTip("Background colour");
 
@@ -214,6 +225,7 @@ void SheetEditor::build()
     auto* form = new QFormLayout;
     form->addRow("Columns", m_columns);
     form->addRow("Gap", m_gap);
+    form->addRow("Images", m_fit);
     form->addRow("Background", m_backgroundButton);
     side->addLayout(form);
     side->addSpacing(10);
@@ -300,6 +312,12 @@ void SheetEditor::build()
     });
     connect(m_gap, &QSpinBox::valueChanged, this, [this](int v) {
         m_state.gap = v;
+        scheduleRender();
+    });
+    connect(m_fit, &QComboBox::currentIndexChanged, this, [this] {
+        m_state.fit = sheetFitFromString(m_fit->currentData().toString());
+        m_settings.sheetFit = toString(m_state.fit); // what the next new sheet starts with
+        m_settings.save();
         scheduleRender();
     });
     connect(m_backgroundButton, &QToolButton::clicked, this, [this] {

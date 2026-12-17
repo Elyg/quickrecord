@@ -26,13 +26,22 @@ struct Settings;
 struct SheetState;
 struct SheetTile;
 
+// Where an item opens. Only contact sheets have a choice: the sheet maker or the editor of their kind.
+enum class OpenWith
+{
+    Default, // the settings' choice for a sheet
+    Editor,
+    SheetMaker,
+};
+
 // Two tabs, newest first, with a preview pane. Thumbnail size: in the settings, or Ctrl+wheel
 // over a grid.
 //  - Recordings: hovering a tile flips through its sprite sheet. Contact sheets of recordings
 //    are videos, so they are here.
 //  - Screenshots: the edited version where there is one, and contact sheets of screenshots.
 // Badges show what an item has (EDITED, GIF, MP4, SHEET); the preview switches between its
-// versions. Both grids select several items: Ctrl+C copies them, Delete deletes them, and two
+// versions. A contact sheet opens in the sheet maker or in the editor, as the settings say; its menu
+// offers both. Both grids select several items: Ctrl+C copies them, Delete deletes them, and two
 // or more preview and make a contact sheet; recordings play in that preview. F2 renames one. Tiles drag out as their files; videos dropped on the window join
 // the recordings.
 class HistoryWindow : public QWidget
@@ -47,7 +56,7 @@ public:
     void setTileWidth(int width); // logical px, clamped; saved in the settings
 
 signals:
-    void openRequested(QString id);
+    void openRequested(QString id, qr::OpenWith with = qr::OpenWith::Default);
     void deleteRequested(QStringList ids);
     void renameRequested(QString id);
     void sheetRequested(QStringList ids); // screenshots or recordings, oldest first

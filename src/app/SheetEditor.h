@@ -12,6 +12,7 @@
 #include <memory>
 
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QMediaPlayer;
@@ -109,6 +110,7 @@ private:
     VideoView* m_view;
     QSpinBox* m_columns;
     QSpinBox* m_gap;
+    QComboBox* m_fit;
     QToolButton* m_backgroundButton;
     std::array<QToolButton*, 3> m_scopeButtons{};
     std::array<QLineEdit*, 6> m_fields{};

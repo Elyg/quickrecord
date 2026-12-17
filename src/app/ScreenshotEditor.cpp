@@ -25,6 +25,8 @@
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <cmath>
+#include <utility>
 
 namespace qr
 {
@@ -59,7 +61,7 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     , m_settings(settings)
 {
     setAttribute(Qt::WA_DeleteOnClose);
-    setWindowTitle(QStringLiteral("QuickRecord — %1").arg(entry.id));
+    setWindowTitle(QStringLiteral("QuickRecord — %1").arg(entryName(entry)));
     setWindowIcon(icons::app());
 
     QImageReader reader(entry.master);
@@ -108,6 +110,11 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     m_drawColorButton = new QToolButton(this);
     m_drawColorButton->setToolTip("Drawing colour");
     m_drawColorButton->setIcon(icons::swatch(m_drawColor));
+    m_pickButton = new QToolButton(this);
+    m_pickButton->setCheckable(true);
+    m_pickButton->setIcon(icons::eyedropper(palette().color(QPalette::ButtonText)));
+    m_pickButton->setToolTip("<b>Pick a colour</b> (I)<br>Click or drag on the screenshot to take its colour for "
+                             "drawing (and for the selected drawing); Esc keeps the one you had");
     m_drawWidth = new QSpinBox(this);
     m_drawWidth->setRange(1, 40);
     m_drawWidth->setSuffix(" px");
@@ -140,6 +147,7 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_status->setWordWrap(true);
 
+    m_name = new NameField(entry, this);
     m_close = new QPushButton("Close", this);
     m_close->setToolTip("Close (Esc); the drawings, crop and text stay for next time");
     m_save = new QPushButton("Save && Close", this);
@@ -162,7 +170,7 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     toolbar->addLayout(tools);
     toolbar->addLayout(group({m_cropEdit, m_cropLabel, m_cropReset}));
     toolbar->addLayout(group({m_cursor}));
-    toolbar->addLayout(group({m_drawColorButton, m_drawWidth, m_textPlace}));
+    toolbar->addLayout(group({m_drawColorButton, m_pickButton, m_drawWidth, m_textPlace}));
     toolbar->addLayout(group({m_undo, m_redo, m_clear}, 2));
     root->addLayout(toolbar);
     // The Text tool covers captions; this row only shows for screenshots that have one.
@@ -170,6 +178,10 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     root->addWidget(m_status);
 
     auto* buttons = new QHBoxLayout;
+    auto* nameLabel = new QLabel("Name", this);
+    nameLabel->setStyleSheet("color: palette(placeholder-text);");
+    buttons->addWidget(nameLabel);
+    buttons->addWidget(m_name);
     buttons->addStretch(1);
     buttons->addWidget(m_close);
     buttons->addSpacing(12);
@@ -206,6 +218,18 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
         m_settings.drawColor = c.name(QColor::HexArgb);
         m_settings.save();
         editSelected([c](Annotation& a) { a.color = c; });
+    });
+    connect(m_pickButton, &QToolButton::clicked, this, [this](bool on) {
+        if(on)
+            startPicking();
+        else
+            stopPicking(false);
+    });
+    connect(new QShortcut(QKeySequence("I"), this), &QShortcut::activated, this, [this] {
+        if(m_picking)
+            stopPicking(false);
+        else if(m_pickButton->isEnabled())
+            startPicking();
     });
     connect(m_drawWidth, &QSpinBox::valueChanged, this, [this](int w) {
         m_settings.drawWidth = w;
@@ -259,7 +283,9 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     connect(new QShortcut(QKeySequence("Ctrl+S"), this), &QShortcut::activated, this, [this] { finish(Action::Save); });
     connect(new QShortcut(QKeySequence("Ctrl+C"), this), &QShortcut::activated, this, [this] { finish(Action::Copy); });
     connect(new QShortcut(QKeySequence(Qt::Key_Escape), this), &QShortcut::activated, this, [this] {
-        if(m_selected >= 0)
+        if(m_picking)
+            stopPicking(false);
+        else if(m_selected >= 0)
             select(-1);
         else if(m_activeTool >= 0)
             setTool(-1); // first Esc puts the pen down
@@ -291,7 +317,7 @@ ScreenshotEditor::ScreenshotEditor(const HistoryEntry& entry, Settings& settings
     if(m_image.isNull())
     {
         m_status->setText(QStringLiteral("Cannot read the screenshot %1: %2").arg(entry.master, reader.errorString()));
-        for(QWidget* w : std::initializer_list<QWidget*>{m_copy, m_save, m_cropEdit, m_caption})
+        for(QWidget* w : std::initializer_list<QWidget*>{m_copy, m_save, m_cropEdit, m_caption, m_pickButton})
             w->setEnabled(false);
         for(QToolButton* b : m_toolButtons)
             b->setEnabled(false);
@@ -325,10 +351,29 @@ bool ScreenshotEditor::hasEdits() const
     return !currentEdits().isDefault();
 }
 
+QString ScreenshotEditor::applyName()
+{
+    const QString name = m_name->change(m_entry);
+    if(name.isEmpty() || !m_rename)
+        return {};
+    if(QString error = m_rename(name, m_entry); !error.isEmpty())
+        return error;
+    m_name->showName(m_entry);
+    setWindowTitle(QStringLiteral("QuickRecord — %1").arg(entryName(m_entry)));
+    return {};
+}
+
 void ScreenshotEditor::finish(Action action)
 {
     if(m_image.isNull())
         return;
+    // First: what is saved and copied goes by the new name.
+    if(const QString error = applyName(); !error.isEmpty())
+    {
+        m_status->setText("Could not rename it: " + error);
+        m_name->setFocus();
+        return;
+    }
     QString output = m_entry.master;
     if(hasEdits())
     {
@@ -428,6 +473,12 @@ void ScreenshotEditor::setCrop(const QRect& crop)
 
 void ScreenshotEditor::setTool(int index)
 {
+    if(m_picking)
+    {
+        m_picking = false;
+        m_picked.reset();
+        m_pickButton->setChecked(false);
+    }
     m_activeTool = index;
     for(int i = 0; i < int(m_toolButtons.size()); ++i)
         m_toolButtons[i]->setChecked(i == index);
@@ -447,6 +498,63 @@ void ScreenshotEditor::setTool(int index)
         m_dragBase = {};
         refreshView();
     }
+}
+
+void ScreenshotEditor::startPicking()
+{
+    if(m_picking)
+        return;
+    if(m_cropEdit->isChecked())
+        m_cropEdit->setChecked(false);
+    if(m_current || m_dragging)
+    {
+        m_current.reset();
+        m_dragging = false;
+        m_dragBase = {};
+        refreshView();
+    }
+    m_picking = true;
+    m_pickButton->setChecked(true);
+    for(QToolButton* b : std::as_const(m_toolButtons))
+        b->setChecked(false); // m_activeTool stays: it comes back after
+    m_view->setDrawing(true, Qt::CrossCursor);
+    m_view->setFocus();
+}
+
+void ScreenshotEditor::stopPicking(bool keep)
+{
+    if(!m_picking)
+        return;
+    const std::optional<QColor> picked = std::exchange(m_picked, std::nullopt);
+    setTool(m_activeTool); // ends picking; keeps a Move selection
+    if(keep && picked)
+    {
+        m_drawColor = *picked;
+        m_settings.drawColor = picked->name(QColor::HexArgb);
+        m_settings.save();
+        editSelected([c = *picked](Annotation& a) { a.color = c; });
+        m_status->setText(QStringLiteral("Picked %1").arg(picked->name()));
+    }
+    else
+        m_status->clear();
+    m_drawColorButton->setIcon(icons::swatch(m_drawColor));
+}
+
+void ScreenshotEditor::pickAt(QPointF pos)
+{
+    // What is on screen: the screenshot with its drawings.
+    const QPoint px(int(std::floor(pos.x())), int(std::floor(pos.y())));
+    if(!m_base.rect().contains(px))
+        return;
+    QColor c = m_base.pixelColor(px);
+    c.setAlpha(255);
+    m_picked = c;
+    m_drawColorButton->setIcon(icons::swatch(c));
+    m_status->setText(QStringLiteral("%1 · rgb(%2, %3, %4) — release to take it, Esc to keep the colour you had")
+                          .arg(c.name())
+                          .arg(c.red())
+                          .arg(c.green())
+                          .arg(c.blue()));
 }
 
 std::optional<AnnotationTool> ScreenshotEditor::drawingTool() const
@@ -542,6 +650,11 @@ bool ScreenshotEditor::eventFilter(QObject* watched, QEvent* event)
 
 void ScreenshotEditor::onDrawPressed(QPointF pos)
 {
+    if(m_picking)
+    {
+        pickAt(pos);
+        return;
+    }
     if(moveToolActive())
     {
         // Grab within a few screen pixels, whatever the zoom.
@@ -577,6 +690,11 @@ void ScreenshotEditor::onDrawPressed(QPointF pos)
 
 void ScreenshotEditor::onDrawMoved(QPointF pos)
 {
+    if(m_picking)
+    {
+        pickAt(pos); // only while held down
+        return;
+    }
     if(m_dragging)
     {
         // Shown on top while dragging; it drops back into its layer on release.
@@ -601,6 +719,13 @@ void ScreenshotEditor::onDrawMoved(QPointF pos)
 
 void ScreenshotEditor::onDrawReleased(QPointF pos)
 {
+    if(m_picking)
+    {
+        pickAt(pos);
+        if(m_picked)
+            stopPicking(true); // else still picking: it was let go of outside the screenshot
+        return;
+    }
     if(m_dragging)
     {
         m_dragging = false;
@@ -685,6 +810,8 @@ void ScreenshotEditor::closeEvent(QCloseEvent* e)
         m_editsTimer.stop();
         emit editsChanged(m_entry.id, currentEdits());
     }
+    if(const QString error = applyName(); !error.isEmpty())
+        emit notify("Not renamed", error, true);
     e->accept();
 }
 

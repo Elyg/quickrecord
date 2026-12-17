@@ -92,4 +92,22 @@ QIcon swatch(const QColor& color)
     return QIcon(pm);
 }
 
+QIcon eyedropper(const QColor& color)
+{
+    QPixmap pm(36, 36);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    // Tip bottom-left, bulb top-right.
+    p.setPen(QPen(color, 3.2, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(7, 29), QPointF(21, 15));
+    p.setPen(QPen(color, 5.5, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(17, 13), QPointF(23, 19)); // the collar
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(QPointF(25.5, 10.5), 5.5, 5.5);
+    p.end();
+    return QIcon(pm);
+}
+
 } // namespace qr::icons

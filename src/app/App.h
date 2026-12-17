@@ -22,6 +22,7 @@ namespace qr
 {
 
 class HistoryWindow;
+enum class OpenWith;
 class RecordBar;
 class RecordFrame;
 class SettingsDialog;
@@ -71,7 +72,9 @@ private:
 
     void showHistory();
     void showSettings();
-    void openEditor(const QString& id);
+    // A contact sheet opens in the sheet maker or in the editor of its kind (Default: as the
+    // settings say), one window per sheet at a time.
+    void openEditor(const QString& id, OpenWith with);
     void openSheet(const QStringList& ids);
     void showEditor(QWidget* editor);
     void onEdited(const QString& id, const QString& path);

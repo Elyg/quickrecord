@@ -44,6 +44,9 @@ Settings Settings::load()
     out.theme = s.value("ui/theme", out.theme).toString();
     out.historyTileWidth = s.value("ui/historyTileWidth", out.historyTileWidth).toInt();
     out.textScale = s.value("ui/textScale", out.textScale).toInt();
+    out.screenshotSheetOpens = s.value("ui/screenshotSheetOpens", out.screenshotSheetOpens).toString();
+    out.recordingSheetOpens = s.value("ui/recordingSheetOpens", out.recordingSheetOpens).toString();
+    out.sheetFit = s.value("sheet/fit", out.sheetFit).toString();
     out.hotkey = s.value("record/hotkey", out.hotkey).toString();
     out.fps = s.value("record/fps", out.fps).toInt();
     out.drawMouse = s.value("record/drawMouse", out.drawMouse).toBool();
@@ -88,6 +91,9 @@ void Settings::save() const
     s.setValue("ui/theme", theme);
     s.setValue("ui/historyTileWidth", historyTileWidth);
     s.setValue("ui/textScale", textScale);
+    s.setValue("ui/screenshotSheetOpens", screenshotSheetOpens);
+    s.setValue("ui/recordingSheetOpens", recordingSheetOpens);
+    s.setValue("sheet/fit", sheetFit);
     s.setValue("record/hotkey", hotkey);
     s.setValue("record/fps", fps);
     s.setValue("record/drawMouse", drawMouse);

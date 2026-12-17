@@ -271,8 +271,12 @@ QStringList sheetVideoArgs(const SheetVideoParams& p)
     for(int i = 0; i < p.tiles.size(); ++i)
     {
         const QRect r = p.tiles[i].rect;
-        graph << QStringLiteral("[%1:v]fps=%2,scale=%3:%4:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=%5[t%6]")
-                     .arg(i + 1).arg(fps).arg(r.width()).arg(r.height()).arg(num(p.duration)).arg(i);
+        const QString size = p.tiles[i].fill
+                                 ? QStringLiteral("scale=%1:%2:force_original_aspect_ratio=increase:flags=lanczos,crop=%1:%2")
+                                       .arg(r.width()).arg(r.height())
+                                 : QStringLiteral("scale=%1:%2:flags=lanczos").arg(r.width()).arg(r.height());
+        graph << QStringLiteral("[%1:v]fps=%2,%3,setsar=1,tpad=stop_mode=clone:stop_duration=%4[t%5]")
+                     .arg(i + 1).arg(fps).arg(size).arg(num(p.duration)).arg(i);
         graph << QStringLiteral("[%1][t%2]overlay=%3:%4:shortest=1[s%2]").arg(sheet).arg(i).arg(r.x()).arg(r.y());
         sheet = QStringLiteral("s%1").arg(i);
     }

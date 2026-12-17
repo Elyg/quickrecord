@@ -349,6 +349,16 @@ TEST(FfmpegArgs, SheetVideoPlaysEveryClipBetweenBackgroundAndLabels)
     EXPECT_EQ(args.last(), "out.mp4");
 }
 
+TEST(FfmpegArgs, SheetVideoFillCropsToTheTile)
+{
+    SheetVideoParams p;
+    p.tiles = {{"a.mp4", QRect(0, 0, 640, 360), true}, {"b.mp4", QRect(640, 0, 640, 360)}};
+    p.duration = 2;
+    const QString graph = after(sheetVideoArgs(p), "-filter_complex");
+    EXPECT_TRUE(graph.contains("[1:v]fps=30,scale=640:360:force_original_aspect_ratio=increase:flags=lanczos,crop=640:360,setsar=1"));
+    EXPECT_TRUE(graph.contains("[2:v]fps=30,scale=640:360:flags=lanczos,setsar=1"));
+}
+
 TEST(FfmpegArgs, SheetVideoEncoderSettings)
 {
     SheetVideoParams p;

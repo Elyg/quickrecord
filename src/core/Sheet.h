@@ -16,6 +16,17 @@
 namespace qr
 {
 
+// How the images sit in their cells (each cell is the size of the largest image).
+enum class SheetFit
+{
+    Original, // larger ones scaled down to fit, smaller ones pixel for pixel
+    Fit,      // every one scaled to fit, its whole picture kept: all as large as the cell allows
+    Fill,     // every one scaled to cover the cell, its edges cropped: all exactly the cell's size
+};
+
+QString toString(SheetFit fit); // "original", "fit", "fill"
+SheetFit sheetFitFromString(const QString& s);
+
 // A contact sheet of screenshots, or of recordings playing together in one video: what it shows and
 // how, kept with its history entry so it can be reopened and changed.
 struct SheetState
@@ -24,6 +35,7 @@ struct SheetState
     int columns = 0;     // 0 = auto (see autoColumns)
     int gap = 16;        // pixels between tiles and around them
     QColor background = QColor("#1e1f22");
+    SheetFit fit = SheetFit::Original;
     SlotText sheetText;               // header / footer bands, never over the images
     SlotText everyTile;               // drawn on every tile
     QHash<QString, SlotText> perTile; // appended on that member's tile
@@ -75,9 +87,11 @@ struct SheetTile
     QSize size;        // {size}: the original's pixels
 };
 
-// Where an image of `size` goes in `cell`: scaled down to fit if larger, pixel for pixel if smaller,
-// centred either way.
-QRect sheetImageRect(const QRect& cell, QSize size);
+// Where an image of `size` goes in `cell`, centred: see SheetFit. Fill takes the whole cell.
+QRect sheetImageRect(const QRect& cell, QSize size, SheetFit fit = SheetFit::Original);
+// The part of an image of `size` that shows in `target`: all of it, except with Fill, where it is
+// the centre of it with the target's proportions.
+QRect sheetSourceRect(QSize size, QSize target, SheetFit fit);
 
 // What to draw. A video sheet is its Background, the clips on top, and its Labels on top of those.
 enum class SheetLayer
@@ -88,8 +102,7 @@ enum class SheetLayer
 };
 
 // The sheet itself. `name` and `created` fill the sheet bands' placeholders ({n} there is the
-// number of tiles). Images larger than their cell are scaled down to fit, smaller ones stay
-// pixel for pixel; each is centred in its cell.
+// number of tiles). Images sit in their cells as `state.fit` says.
 QImage renderSheet(const SheetState& state, const QList<SheetTile>& tiles, const QString& name,
                    const QDateTime& created, SheetLayout* layout = nullptr, SheetLayer layer = SheetLayer::All);
 

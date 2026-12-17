@@ -8,6 +8,7 @@
 #include "app/Thumbnailer.h"
 #include "core/HistoryStore.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -506,11 +507,15 @@ QPixmap HistoryWindow::readScaled(const QString& path) const
 
 QStringList HistoryWindow::badges(const HistoryEntry& e) const
 {
-    if(e.sheet)
-        return {"SHEET"};
-    if(e.kind == EntryKind::Screenshot)
-        return editedFor(e, "png").isEmpty() ? QStringList() : QStringList{"EDITED"};
     QStringList out;
+    if(e.sheet)
+        out << "SHEET";
+    if(e.kind == EntryKind::Screenshot)
+    {
+        if(!editedFor(e, "png").isEmpty())
+            out << "EDITED";
+        return out;
+    }
     for(const char* ext : {"gif", "mp4"})
         if(!editedFor(e, ext).isEmpty())
             out << QString(ext).toUpper();
@@ -644,8 +649,6 @@ void HistoryWindow::updateHeader()
 QList<HistoryWindow::Variant> HistoryWindow::variants(const HistoryEntry& e) const
 {
     QList<Variant> out{{"Source", e.master}};
-    if(e.sheet)
-        return out;
     if(e.kind == EntryKind::Screenshot)
     {
         if(const QString edited = editedFor(e, "png"); !edited.isEmpty())
@@ -880,24 +883,34 @@ void HistoryWindow::showMenu(QListWidget* list, const QPoint& pos)
     if(!e)
         return;
     const bool hasSource = QFileInfo::exists(e->master);
-    menu.addAction("Open in editor", this, [this, id] { emit openRequested(id); })->setEnabled(hasSource);
-    menu.addSeparator();
     if(e->sheet)
-        menu.addAction("Copy", this, [this, path = e->master] { copyFiles({path}); })->setEnabled(hasSource);
-    else
     {
-        const QStringList exts = e->kind == EntryKind::Screenshot ? QStringList{"png"} : QStringList{"gif", "mp4"};
-        for(const QString& ext : exts)
+        // The settings' choice first, as double-click opens it.
+        const QString opens = e->kind == EntryKind::Screenshot ? m_settings.screenshotSheetOpens : m_settings.recordingSheetOpens;
+        QAction* maker = menu.addAction("Open in sheet maker", this, [this, id] { emit openRequested(id, OpenWith::SheetMaker); });
+        QAction* editor = menu.addAction("Open in editor", this, [this, id] { emit openRequested(id, OpenWith::Editor); });
+        if(opens == "editor")
         {
-            const QString edited = editedFor(*e, ext);
-            if(edited.isEmpty())
-                continue;
-            const QString label = e->kind == EntryKind::Screenshot ? QStringLiteral("Copy edited")
-                                                                   : "Copy edited " + ext.toUpper();
-            menu.addAction(label, this, [this, edited] { copyFiles({edited}); });
+            menu.removeAction(maker);
+            menu.addAction(maker);
         }
-        menu.addAction("Copy source", this, [this, path = e->master] { copyFiles({path}); })->setEnabled(hasSource);
+        maker->setEnabled(hasSource);
+        editor->setEnabled(hasSource);
     }
+    else
+        menu.addAction("Open in editor", this, [this, id] { emit openRequested(id); })->setEnabled(hasSource);
+    menu.addSeparator();
+    const QStringList exts = e->kind == EntryKind::Screenshot ? QStringList{"png"} : QStringList{"gif", "mp4"};
+    for(const QString& ext : exts)
+    {
+        const QString edited = editedFor(*e, ext);
+        if(edited.isEmpty())
+            continue;
+        const QString label = e->kind == EntryKind::Screenshot ? QStringLiteral("Copy edited")
+                                                               : "Copy edited " + ext.toUpper();
+        menu.addAction(label, this, [this, edited] { copyFiles({edited}); });
+    }
+    menu.addAction("Copy source", this, [this, path = e->master] { copyFiles({path}); })->setEnabled(hasSource);
     menu.addSeparator();
     menu.addAction("Show in folder", this, [path = e->master] { openFolder(QFileInfo(path).absolutePath()); });
     menu.addSeparator();

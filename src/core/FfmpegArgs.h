@@ -105,7 +105,8 @@ QStringList spriteArgs(const QString& input, double durationSec, int frames, int
 struct SheetVideoTile
 {
     QString input;
-    QRect rect; // where it plays on the sheet
+    QRect rect;        // where it plays on the sheet
+    bool fill = false; // scaled to cover `rect`, the edges cropped (else scaled to it)
 };
 
 struct SheetVideoParams

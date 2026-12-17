@@ -89,6 +89,19 @@ SettingsDialog::SettingsDialog(const Settings& current, QWidget* parent)
     tileWidthRow->addWidget(m_tileWidth, 1);
     tileWidthRow->addWidget(tileWidthValue);
 
+    const auto sheetOpens = [this](const QString& value, const QString& what) {
+        auto* box = new QComboBox(this);
+        box->addItem("Sheet maker", "maker");
+        box->addItem("Editor", "editor");
+        box->setCurrentIndex(std::max(0, box->findData(value)));
+        box->setToolTip(QStringLiteral("What double-clicking a contact sheet of %1 in the History opens: the sheet "
+                                       "maker (arrange, label) or the editor (%2). Its right-click menu has both.")
+                            .arg(what, what == "screenshots" ? "crop, draw, caption" : "trim, crop, caption, GIF"));
+        return box;
+    };
+    m_shotSheetOpens = sheetOpens(current.screenshotSheetOpens, "screenshots");
+    m_videoSheetOpens = sheetOpens(current.recordingSheetOpens, "recordings");
+
     m_hotkey = hotkeyEdit(current.hotkey, this);
     m_shotHotkey = hotkeyEdit(current.screenshotHotkey, this);
     m_laserHotkey = hotkeyEdit(current.laserHotkey, this);
@@ -142,6 +155,8 @@ SettingsDialog::SettingsDialog(const Settings& current, QWidget* parent)
     form->addRow("Appearance", m_theme);
     form->addRow("Text size", m_textScale);
     form->addRow("Thumbnail size", tileWidthRow);
+    form->addRow("Screenshot sheets open in", m_shotSheetOpens);
+    form->addRow("Recording sheets open in", m_videoSheetOpens);
     form->addRow("Record hotkey", m_hotkey);
     form->addRow("Screenshot hotkey", m_shotHotkey);
     form->addRow("Laser pointer hotkey", m_laserHotkey);
@@ -239,6 +254,8 @@ void SettingsDialog::apply(Settings& s) const
     s.theme = m_theme->currentData().toString();
     s.textScale = m_textScale->currentData().toInt();
     s.historyTileWidth = m_tileWidth->value();
+    s.screenshotSheetOpens = m_shotSheetOpens->currentData().toString();
+    s.recordingSheetOpens = m_videoSheetOpens->currentData().toString();
     s.hotkey = m_hotkey->keySequence().toString(QKeySequence::PortableText);
     s.screenshotHotkey = m_shotHotkey->keySequence().toString(QKeySequence::PortableText);
     s.laserHotkey = m_laserHotkey->keySequence().toString(QKeySequence::PortableText);

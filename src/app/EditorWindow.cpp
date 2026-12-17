@@ -119,6 +119,7 @@ EditorWindow::EditorWindow(const HistoryEntry& entry, Settings& settings)
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_status->setWordWrap(true);
 
+    m_name = new NameField(entry, this);
     m_cancelExport = new QPushButton("Cancel export", this);
     m_cancelExport->setToolTip("Stop this export");
     m_cancelExport->hide();
@@ -182,8 +183,10 @@ EditorWindow::EditorWindow(const HistoryEntry& entry, Settings& settings)
     root->addWidget(m_status);
 
     auto* buttons = new QHBoxLayout;
-    buttons->addWidget(m_cancelExport);
+    buttons->addWidget(caption("Name", this));
+    buttons->addWidget(m_name);
     buttons->addStretch(1);
+    buttons->addWidget(m_cancelExport);
     buttons->addWidget(m_close);
     buttons->addSpacing(12);
     buttons->addWidget(m_save);
@@ -411,10 +414,46 @@ bool EditorWindow::hasEdits() const
     return m_fps->value() != 0 || m_width->value() != 0 || (m_entry.hasAudio && !m_keepAudio->isChecked());
 }
 
+QString EditorWindow::applyName(bool closing)
+{
+    const QString name = m_name->change(m_entry);
+    if(name.isEmpty() || !m_rename)
+        return {};
+#ifdef Q_OS_WIN
+    // Windows renames no file that is open: let go of the recording, and play it again afterwards.
+    const std::pair<qint64, qint64> trim{m_trim->start(), m_trim->end()};
+    m_player->stop();
+    m_player->setSource({});
+#endif
+    const QString error = m_rename(name, m_entry);
+#ifdef Q_OS_WIN
+    if(!closing)
+    {
+        m_pendingTrim = trim;
+        m_player->setSource(QUrl::fromLocalFile(m_entry.master));
+        m_player->play();
+    }
+#else
+    Q_UNUSED(closing);
+#endif
+    if(!error.isEmpty())
+        return error;
+    m_name->showName(m_entry);
+    setWindowTitle(QStringLiteral("QuickRecord — %1").arg(entryName(m_entry)));
+    return {};
+}
+
 void EditorWindow::runExport(Action action)
 {
     if(m_exporter.isRunning() || !QFileInfo::exists(m_entry.master))
         return;
+    // First: what is exported and copied goes by the new name.
+    if(const QString error = applyName(false); !error.isEmpty())
+    {
+        m_status->setText("Could not rename it: " + error);
+        m_name->setFocus();
+        return;
+    }
     if(!hasEdits())
     {
         if(action == Action::Copy)
@@ -657,6 +696,8 @@ void EditorWindow::closeEvent(QCloseEvent* e)
     }
     m_exporter.cancel();
     m_player->stop();
+    if(const QString error = applyName(true); !error.isEmpty())
+        emit notify("Not renamed", error, true);
     e->accept();
 }
 

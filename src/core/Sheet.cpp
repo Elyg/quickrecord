@@ -31,6 +31,26 @@ SlotText slotsFromJson(const QJsonArray& a)
 }
 } // namespace
 
+QString toString(SheetFit fit)
+{
+    switch(fit)
+    {
+        case SheetFit::Fit: return "fit";
+        case SheetFit::Fill: return "fill";
+        case SheetFit::Original: break;
+    }
+    return "original";
+}
+
+SheetFit sheetFitFromString(const QString& s)
+{
+    if(s == "fit")
+        return SheetFit::Fit;
+    if(s == "fill")
+        return SheetFit::Fill;
+    return SheetFit::Original;
+}
+
 SheetState newSheet(const QStringList& members, int cellHeight)
 {
     SheetState s;
@@ -53,6 +73,7 @@ QJsonObject toJson(const SheetState& s)
         {"columns", s.columns},
         {"gap", s.gap},
         {"background", s.background.name(QColor::HexArgb)},
+        {"fit", toString(s.fit)},
         {"sheetText", slotsToJson(s.sheetText)},
         {"everyTile", slotsToJson(s.everyTile)},
         {"perTile", perTile},
@@ -73,6 +94,7 @@ SheetState sheetFromJson(const QJsonObject& o)
     s.columns = o["columns"].toInt();
     s.gap = o["gap"].toInt(s.gap);
     s.background = QColor(o["background"].toString(s.background.name(QColor::HexArgb)));
+    s.fit = sheetFitFromString(o["fit"].toString());
     s.sheetText = slotsFromJson(o["sheetText"].toArray());
     s.everyTile = slotsFromJson(o["everyTile"].toArray());
     const QJsonObject perTile = o["perTile"].toObject();
@@ -156,11 +178,23 @@ SheetLayout layoutSheet(const QList<QSize>& sizes, int columns, int gap, int hea
     return l;
 }
 
-QRect sheetImageRect(const QRect& cell, QSize size)
+QRect sheetImageRect(const QRect& cell, QSize size, SheetFit fit)
 {
-    QRect frame(QPoint(), size.boundedTo(cell.size()) == size ? size : size.scaled(cell.size(), Qt::KeepAspectRatio));
+    if(fit == SheetFit::Fill || size.isEmpty())
+        return cell;
+    const bool keep = fit == SheetFit::Original && size.boundedTo(cell.size()) == size;
+    QRect frame(QPoint(), keep ? size : size.scaled(cell.size(), Qt::KeepAspectRatio));
     frame.moveCenter(cell.center());
     return frame;
+}
+
+QRect sheetSourceRect(QSize size, QSize target, SheetFit fit)
+{
+    if(fit != SheetFit::Fill || size.isEmpty() || target.isEmpty())
+        return QRect(QPoint(), size);
+    QRect source(QPoint(), target.scaled(size, Qt::KeepAspectRatio));
+    source.moveCenter(QRect(QPoint(), size).center());
+    return source;
 }
 
 QImage renderSheet(const SheetState& state, const QList<SheetTile>& tiles, const QString& name,
@@ -222,9 +256,9 @@ QImage renderSheet(const SheetState& state, const QList<SheetTile>& tiles, const
         }
         else if(!tile.image.isNull())
         {
-            frame = sheetImageRect(cell, tile.image.size());
+            frame = sheetImageRect(cell, tile.image.size(), state.fit);
             if(layer == SheetLayer::All)
-                p.drawImage(frame, tile.image);
+                p.drawImage(frame, tile.image, sheetSourceRect(tile.image.size(), frame.size(), state.fit));
         }
         if(layer == SheetLayer::Background)
             continue;

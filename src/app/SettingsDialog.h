@@ -45,6 +45,8 @@ private:
     QComboBox* m_theme;
     QComboBox* m_textScale;
     QSlider* m_tileWidth;
+    QComboBox* m_shotSheetOpens;
+    QComboBox* m_videoSheetOpens;
     QKeySequenceEdit* m_hotkey;
     QKeySequenceEdit* m_shotHotkey;
     QKeySequenceEdit* m_laserHotkey;

@@ -27,6 +27,11 @@ struct Settings
     QString theme = "system"; // "system" | "dark" | "light"
     int historyTileWidth = 240; // History grid thumbnails, logical px (16:9)
     int textScale = 100;        // percent of the platform's default font size
+    // What opening a contact sheet from the History (double-click, Enter) opens it in: "maker" =
+    // the sheet maker (arrange, label), "editor" = the screenshot / video editor (crop, draw, trim).
+    QString screenshotSheetOpens = "maker";
+    QString recordingSheetOpens = "maker";
+    QString sheetFit = "original"; // how new contact sheets size their images (SheetFit), as last chosen
 
     // Recording
     QString hotkey = kHotkeyModifiers + QStringLiteral("R");

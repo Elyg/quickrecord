@@ -80,7 +80,9 @@ SheetVideoParams sheetVideoParams(const SheetState& state, const QList<SheetTile
     for(int i = 0; i < tiles.size(); ++i)
         if(entries[i] && !tiles[i].image.isNull())
         {
-            p.tiles << SheetVideoTile{sheetVideoPath(*entries[i]), sheetImageRect(layout.tileRect(i), tiles[i].image.size())};
+            p.tiles << SheetVideoTile{sheetVideoPath(*entries[i]),
+                                      sheetImageRect(layout.tileRect(i), tiles[i].image.size(), state.fit),
+                                      state.fit == SheetFit::Fill};
             p.duration = std::max(p.duration, playLength(*entries[i]));
         }
     if(!background.save(p.background) || !labels.save(p.labels))

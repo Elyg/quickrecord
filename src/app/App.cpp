@@ -203,7 +203,7 @@ void App::handleCommand(const QString& command, const Reply& reply)
     {
         const QString id = command.mid(5).trimmed();
         if(m_store.find(id))
-            openEditor(id);
+            openEditor(id, OpenWith::Default);
         else
             showHistory(); // deleted since: show what there is
     }
@@ -411,7 +411,12 @@ void App::onRegionSelected(QRect physical, CapturePurpose purpose)
 
     m_recordRect = physical;
     m_recordLogical = logical;
+    const int countdown = m_settings.countdown ? 3 : 0;
     m_frame = new RecordFrame(logical);
+    // Before show(): the window then maps unmasked with the number in it. Changing its shape
+    // right after mapping it races the compositor, which can miss it, so the countdown sometimes
+    // never showed.
+    m_frame->setCountdown(countdown);
     m_frame->show();
     platform::keepOnTop(m_frame, logical.adjusted(-RecordFrame::kBorder, -RecordFrame::kBorder, RecordFrame::kBorder,
                                                   RecordFrame::kBorder));
@@ -433,7 +438,7 @@ void App::onRegionSelected(QRect physical, CapturePurpose purpose)
         opts.capture.audioDevice = cap.audioDevice;
     opts.outputDir = m_settings.exportDir;
     opts.workRoot = Settings::cacheDir();
-    opts.countdownSeconds = m_settings.countdown ? 3 : 0;
+    opts.countdownSeconds = countdown;
     if(!m_recorder.start(opts))
     {
         teardownRecordingUi();
@@ -558,7 +563,7 @@ void App::captureScreenshot(const QRect& physical)
     m_store.add(e);
     saveStore();
     refreshHistory();
-    openEditor(id);
+    openEditor(id, OpenWith::Default);
 }
 
 void App::placeBar(const QRect& region, const QRect& screen)
@@ -689,7 +694,7 @@ void App::onRecordingFinished(const QString& id, const QString& master, double d
             std::exchange(m_stoppedReply, {})("ok " + id + "\t" + master);
         return; // a script's: it exports it itself
     }
-    openEditor(id);
+    openEditor(id, OpenWith::Default);
 }
 
 void App::onRecordingFailed(const QString& message)
@@ -736,17 +741,29 @@ void App::showEditor(QWidget* editor)
     editor->activateWindow();
 }
 
-void App::openEditor(const QString& id)
+void App::openEditor(const QString& id, OpenWith with)
 {
-    if(auto it = m_editors.find(id); it != m_editors.end() && *it)
-    {
-        (*it)->raise();
-        (*it)->activateWindow();
-        return;
-    }
     const HistoryEntry* entry = m_store.find(id);
     if(!entry)
         return;
+    bool sheetMaker = false;
+    if(entry->sheet)
+    {
+        const QString opens = entry->kind == EntryKind::Screenshot ? m_settings.screenshotSheetOpens
+                                                                   : m_settings.recordingSheetOpens;
+        sheetMaker = with == OpenWith::SheetMaker || (with == OpenWith::Default && opens != "editor");
+    }
+    if(auto it = m_editors.find(id); it != m_editors.end() && *it)
+    {
+        // Both write the sheet's files, so never both at once.
+        const bool openIsMaker = qobject_cast<SheetEditor*>(it->data()) != nullptr;
+        if(entry->sheet && with != OpenWith::Default && openIsMaker != sheetMaker)
+            m_tray.message("Already open", openIsMaker ? "This sheet is open in the sheet maker. Close it first."
+                                                       : "This sheet is open in the editor. Close it first.",
+                           false);
+        showEditor(*it);
+        return;
+    }
     auto track = [this](QWidget* editor, const QString& eid) {
         m_editors.insert(eid, editor);
         connect(editor, &QObject::destroyed, this, [this, eid] {
@@ -754,7 +771,7 @@ void App::openEditor(const QString& id)
             refreshHistory(); // badges
         });
     };
-    if(entry->sheet)
+    if(sheetMaker)
     {
         makeSheetFrames(entriesOf(m_store, entry->sheet->members), this, [this, id, track] {
             const HistoryEntry* sheet = m_store.find(id);
@@ -781,6 +798,17 @@ void App::openEditor(const QString& id)
                 saveStore();
         });
         connect(editor, &Editor::notify, &m_tray, &Tray::message);
+        // Its own rename, while it is open (renameEntry() refuses then: an editor holds the paths).
+        editor->setRenamer([this](const QString& name, HistoryEntry& entry) {
+            if(QString error = m_store.rename(entry.id, name); !error.isEmpty())
+                return error;
+            const HistoryEntry* renamed = m_store.find(entry.id);
+            entry.master = renamed->master;
+            entry.exports = renamed->exports;
+            saveStore();
+            refreshHistory();
+            return QString();
+        });
         track(editor, id);
         showEditor(editor);
     };
@@ -816,10 +844,17 @@ void App::onSheetSaved(const HistoryEntry& entry)
 {
     HistoryEntry e = entry;
     if(const HistoryEntry* old = m_store.find(e.id))
+    {
         e.created = old->created;
+        // What the editor made of it stays (redone by saving there again).
+        e.exports = old->exports;
+        e.edits = old->edits;
+    }
     m_store.add(e);
     if(e.kind == EntryKind::Recording)
         makeSprite(e.master, e.duration, e.thumb, this, [this](bool) { refreshHistory(); });
+    else if(const QString edited = editedFor(e, "png"); !edited.isEmpty())
+        writeShotThumb(edited, e.thumb); // the tile shows the edited version, as for screenshots
     else
         writeShotThumb(e.master, e.thumb);
     saveStore();
@@ -835,7 +870,8 @@ void App::confirmDelete(const QStringList& ids, QWidget* parent)
     if(const HistoryEntry* e = ids.size() == 1 ? m_store.find(ids.first()) : nullptr; e && e->sheet)
     {
         title = "Delete contact sheet";
-        text = "Delete this contact sheet? The items on it are kept.";
+        text = latestEdited(*e).isEmpty() ? "Delete this contact sheet? The items on it are kept."
+                                          : "Delete this contact sheet and its edited version? The items on it are kept.";
     }
     else if(e && e->kind == EntryKind::Screenshot)
     {
